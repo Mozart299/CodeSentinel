@@ -1,5 +1,16 @@
 import { pgTable, text, timestamp, boolean, integer, uuid, jsonb } from "drizzle-orm/pg-core";
 
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  githubId: text("github_id").unique().notNull(),
+  githubLogin: text("github_login").notNull(),
+  githubName: text("github_name"),
+  avatarUrl: text("avatar_url"),
+  accessToken: text("access_token").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
 export const organizations = pgTable("organizations", {
   id: uuid("id").primaryKey().defaultRandom(),
   githubOrgId: text("github_org_id").unique().notNull(),

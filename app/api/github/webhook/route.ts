@@ -17,14 +17,88 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
   }
 
-  const payload = JSON.parse(body) as WebhookPayload;
+  const payload = JSON.parse(body) as Record<string, unknown>;
 
-  if (event === "pull_request" && payload.action === "opened") {
-    // Fire and forget — don't block the webhook response
-    void handlePullRequestOpened(payload).catch(console.error);
+  if (event === "installation" || event === "installation_repositories") {
+    void handleInstallationEvent(event, payload).catch(console.error);
+  }
+
+  if (event === "pull_request") {
+    const action = (payload as unknown as WebhookPayload).action;
+    if (action === "opened" || action === "synchronize") {
+      void handlePullRequestOpened(payload as unknown as WebhookPayload).catch(console.error);
+    }
   }
 
   return NextResponse.json({ ok: true });
+}
+
+interface InstallationPayload {
+  action: string;
+  installation: { id: number; account: { id: number; login: string } };
+  repositories?: Array<{ id: number; name: string; full_name: string }>;
+  repositories_added?: Array<{ id: number; name: string; full_name: string }>;
+}
+
+async function handleInstallationEvent(
+  event: string,
+  payload: Record<string, unknown>
+) {
+  const db = getDb();
+  const p = payload as unknown as InstallationPayload;
+  const installation = p.installation;
+  const repos =
+    event === "installation"
+      ? (p.repositories ?? [])
+      : (p.repositories_added ?? []);
+
+  if (p.action === "created" || event === "installation_repositories") {
+    const existing = await db
+      .select()
+      .from(organizations)
+      .where(eq(organizations.githubOrgId, String(installation.account.id)))
+      .limit(1);
+
+    let orgId: string;
+    if (existing.length > 0) {
+      orgId = existing[0].id;
+      await db
+        .update(organizations)
+        .set({ installationId: String(installation.id), updatedAt: new Date() })
+        .where(eq(organizations.id, orgId));
+    } else {
+      const [newOrg] = await db
+        .insert(organizations)
+        .values({
+          githubOrgId: String(installation.account.id),
+          githubOrgName: installation.account.login,
+          installationId: String(installation.id),
+        })
+        .returning({ id: organizations.id });
+      orgId = newOrg.id;
+    }
+
+    for (const repo of repos) {
+      const existingRepo = await db
+        .select()
+        .from(repositories)
+        .where(eq(repositories.githubRepoId, String(repo.id)))
+        .limit(1);
+      if (existingRepo.length === 0) {
+        await db.insert(repositories).values({
+          organizationId: orgId,
+          githubRepoId: String(repo.id),
+          githubRepoName: repo.name,
+          fullName: repo.full_name,
+        });
+      }
+    }
+  } else if (p.action === "deleted") {
+    await db
+      .update(organizations)
+      .set({ plan: "free", updatedAt: new Date() })
+      .where(eq(organizations.githubOrgId, String(installation.account.id)));
+  }
 }
 
 interface WebhookPayload {
