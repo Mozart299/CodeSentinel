@@ -1,36 +1,118 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# CodeSentinel — AI PR Code Review
 
-## Getting Started
+Automated AI-powered pull request reviews with a security-first focus. Detects OWASP vulnerabilities, secrets, and code quality issues inline on every PR.
 
-First, run the development server:
+## Tech Stack
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- **Frontend**: Next.js 16 (App Router) + TypeScript + Tailwind CSS
+- **AI**: Claude API (`claude-sonnet-4-6`) via Anthropic SDK
+- **Database**: PostgreSQL via Drizzle ORM
+- **Payments**: Stripe
+- **GitHub Integration**: GitHub App (webhooks + Octokit)
+- **Hosting**: Vercel (app) + Railway (PostgreSQL)
+
+## Architecture
+
+```
+GitHub PR opened
+    ↓
+GitHub App webhook → /api/github/webhook
+    ↓
+Pull diff fetched via Octokit
+    ↓
+Claude AI review (security + quality)
+    ↓
+Inline review comments posted to PR
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Local Development
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Prerequisites
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- Node.js 20+
+- PostgreSQL (local or Docker)
+- GitHub App credentials
+- Anthropic API key
 
-## Learn More
+### Setup
 
-To learn more about Next.js, take a look at the following resources:
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+2. Copy environment variables:
+   ```bash
+   cp .env.example .env.local
+   ```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+3. Fill in `.env.local` with your credentials (see `.env.example`)
 
-## Deploy on Vercel
+4. Push database schema:
+   ```bash
+   npm run db:push
+   ```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+5. Run dev server:
+   ```bash
+   npm run dev
+   ```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+6. Forward GitHub webhooks locally (requires [smee.io](https://smee.io) or ngrok):
+   ```bash
+   npx smee -u https://smee.io/YOUR_CHANNEL -t http://localhost:3000/api/github/webhook
+   ```
+
+## GitHub App Setup
+
+1. Go to GitHub Developer Settings → GitHub Apps → New GitHub App
+2. Set webhook URL: `https://your-domain.com/api/github/webhook`
+3. Set callback URL: `https://your-domain.com/api/github/callback`
+4. Permissions required:
+   - Pull requests: Read & Write
+   - Contents: Read
+5. Subscribe to events: `pull_request`
+6. Generate a private key and add to `.env.local`
+
+## Deployment
+
+### Vercel (App)
+
+```bash
+vercel --prod
+```
+
+Set all env vars from `.env.example` in Vercel project settings.
+
+### Railway (Database)
+
+1. Create a new Railway project
+2. Add PostgreSQL service
+3. Copy `DATABASE_URL` to Vercel env vars
+4. Run migrations: `npm run db:push`
+
+### CI/CD
+
+GitHub Actions pipelines in `.github/workflows/`:
+- **ci.yml**: Lint, type-check, and test on every PR
+- **deploy.yml**: Run migrations and deploy to Vercel on push to `main`
+
+Required GitHub secrets:
+- `DATABASE_URL`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`
+- `GH_APP_ID`, `GH_APP_PRIVATE_KEY`, `GH_WEBHOOK_SECRET`
+- `ANTHROPIC_API_KEY`
+- `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRO_PRICE_ID`
+- `NEXT_PUBLIC_APP_URL`
+
+## Pricing
+
+| Plan | Price | Reviews/month |
+|------|-------|---------------|
+| Free | $0 | 50 |
+| Pro  | $29/seat/mo | Unlimited |
+
+## Database Schema
+
+- `organizations` — GitHub orgs with installed app + Stripe subscription
+- `repositories` — enabled repos with per-repo config
+- `pull_request_reviews` — review history, findings, token usage
